@@ -643,6 +643,12 @@ int Instruments::LoadDMXGUS(int gus_memsize, const char* dmxgusdata, size_t dmxg
 			// Comma separate values
 			else if (status >= 0 && status <= 4 && readbuffer[i] == ',')
 			{
+				// The patch number indexes remap[256] and patches[256]: ignore a line whose number is out of range.
+				if (current < 0 || current > 255)
+				{
+					status = -1;
+					break;
+				}
 				if (++status == gusbank)
 				{
 					remap[current] = 0;
@@ -657,8 +663,12 @@ int Instruments::LoadDMXGUS(int gus_memsize, const char* dmxgusdata, size_t dmxg
 			}
 			else if (status == 0 && readbuffer[i] >= '0' && readbuffer[i] <= '9')
 			{
-				current *= 10;
-				current += readbuffer[i] - '0';
+				// Stop accumulating once out of range so the value cannot overflow; the comma check rejects the line.
+				if (current <= 255)
+				{
+					current *= 10;
+					current += readbuffer[i] - '0';
+				}
 			}
 			// Status 1 through 4: remaps (256K, 512K, 768K, and 1024K resp.)
 			else if (status == gusbank && readbuffer[i] >= '0' && readbuffer[i] <= '9')
