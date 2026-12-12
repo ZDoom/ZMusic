@@ -150,6 +150,12 @@ int XMISong::FindXMIDforms(const uint8_t *chunk, int len, TrackInfo *songs) cons
 		int chunktype = GetNativeInt(chunk + p);
 		int chunklen = GetBigInt(chunk + p + 4);
 
+		// A chunk cannot extend past its parent. A negative length is corrupt (and chunklen - 4 below would
+		// overflow for the most negative values); a length past the parent is clamped to what the parent holds,
+		// because it is used below as the recursion length and as the read limit for FoundXMID.
+		if (chunklen < 0) break;
+		if (chunklen > len - p - 8) chunklen = len - p - 8;
+
 		if (chunktype == MAKE_ID('F','O','R','M'))
 		{
 			if (GetNativeInt(chunk + p + 8) == MAKE_ID('X','M','I','D'))
@@ -189,6 +195,11 @@ void XMISong::FoundXMID(const uint8_t *chunk, int len, TrackInfo *song) const
 	{
 		int chunktype = GetNativeInt(chunk + p);
 		int chunklen = GetBigInt(chunk + p + 4);
+
+		// TIMB and EVNT lengths become read limits on the song buffer and the step to the next chunk:
+		// a negative length is corrupt, and a length past the end is clamped to what the FORM holds.
+		if (chunklen < 0) break;
+		if (chunklen > len - p - 8) chunklen = len - p - 8;
 
 		if (chunktype == MAKE_ID('T','I','M','B'))
 		{
@@ -508,6 +519,12 @@ uint32_t *XMISong::SendCommand (uint32_t *events, EventSource due, uint32_t dela
 			}
 			else
 			{
+				// The data must lie inside the EVNT chunk.
+				if (track->EventP + len > track->EventLen)
+				{
+					track->Finished = true;
+					return events;
+				}
 				uint8_t *msg = (uint8_t *)&events[3];
 				if (event == MIDI_SYSEX)
 				{ // Need to add the SysEx marker to the message.
@@ -588,7 +605,7 @@ void XMISong::ProcessInitialMetaEvents ()
 	uint32_t len;
 
 	while (!track->Finished &&
-			track->EventP < track->EventLen - 3 &&
+			track->EventP + 3 < track->EventLen &&
 			track->EventChunk[track->EventP] == MIDI_META)
 	{
 		event = track->EventChunk[track->EventP+1];
@@ -600,7 +617,7 @@ void XMISong::ProcessInitialMetaEvents ()
 		}
 		track->EventP += len;
 	}
-	if (track->EventP >= track->EventLen - 1)
+	if (track->EventP + 1 >= track->EventLen)
 	{
 		track->Finished = true;
 	}
